@@ -41,3 +41,53 @@ jobs:
       with:
         additional_args: '--no-default-config --config .luacheckrc'
         files: ${{ steps.changed-files.outputs.all_changed_files }}
+
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      checks: write
+      pull-requests: write
+    if: (github.actor != 'dependabot[bot]')
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v3
+
+      # Optional step to run on only changed files
+      - name: Get changed files
+        id: changed-files
+        uses: kong/changed-files@4edd678ac3f81e2dc578756871e4d00c19191daf
+        with:
+          files: |
+            **.lua
+
+      - name: Lua Check
+        if: steps.changed-files.outputs.any_changed == 'true'
+
+      - name: Download and install emmylua_check
+        run: |
+          # Download the specific release tarball
+          curl -L -o emmylua_check.tar.gz https://github.com/dquixote-jr/emmylua-analyzer-rust/releases/download/0.20.2/emmylua_check-linux-x64.tar.gz
+          
+          # Extract the contents
+          tar -xzf emmylua_check.tar.gz
+          
+          # Make the binary executable
+          chmod +x emmylua_check
+          
+          # Move it to the system PATH so it can be run from anywhere
+          sudo mv emmylua_check /usr/local/bin/
+
+      - name: Run Lints
+        run: |
+          emmy_failed=0
+
+          # Run emmylua check
+          emmylua_check -c ./.emmyrc.json --warnings-as-errors -- --path lib/ || emmy_failed=1
+
+          if [ $emmy_failed -ne 0 ]; then
+            echo "Linting failed! Check the logs above for details."
+            exit 1
+          fi
