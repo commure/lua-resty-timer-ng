@@ -30,10 +30,56 @@ local select = select
 local TIMER_ONCE = true
 local TIMER_REPEATED = false
 
+---@class resty.timerng.wheel_setting
+---@field level integer
+---@field slots_for_each_level integer[]
+
+---@class resty.timerng.options
+---@field debug? boolean
+---@field restart_thread_after_runs? integer
+---@field min_threads? integer
+---@field max_threads? integer
+---@field auto_scaling_load_threshold? number
+---@field resolution? number
+---@field wheel_setting? resty.timerng.wheel_setting
+---@field auto_scaling_interval? number
+---@field force_update_time? boolean
+
+---@class resty.timerng.internal_opt
+---@field debug boolean
+---@field wheel_setting resty.timerng.wheel_setting
+---@field resolution number
+---@field restart_thread_after_runs integer
+---@field min_threads integer
+---@field max_threads integer
+---@field auto_scaling_load_threshold number
+---@field auto_scaling_interval number
+---@field force_update_time boolean
+
+---@class resty.timerng.sys_stats
+---@field running integer
+---@field pending integer
+---@field waiting integer
+---@field total integer
+---@field runs integer
+
+---@class resty.timerng
+---@field opt resty.timerng.internal_opt
+---@field id_counter integer
+---@field max_expire number
+---@field enable boolean
+---@field thread_group resty.timerng.thread.group
+---@field jobs table<string, resty.timerng.job>
+---@field is_first_start boolean
+---@field sys_stats { running: integer, total: integer, runs: integer }
+---@field debug_stats table
+---@field wheels resty.timerng.wheel.group
 local _M = {}
 
 
 
+---@param self resty.timerng
+---@param job resty.timerng.job
 local function report_job_expire_callback_inernal(self, job)
     if not job.debug then
         return
@@ -59,6 +105,8 @@ end
 
 
 
+---@param self resty.timerng
+---@param job resty.timerng.job
 local function report_job_cancel_callback_internal(self, job)
     self.sys_stats.total = self.sys_stats.total - 1
 
@@ -144,6 +192,9 @@ local function create(self, name, callback, delay, timer_type, argc, argv)
 end
 
 
+---create a new timer-ng system
+---@param options? resty.timerng.options
+---@return resty.timerng
 function _M.new(options)
     local timer_sys = {}
 
@@ -345,6 +396,9 @@ function _M.new(options)
 end
 
 
+---start (or resume) the timer system
+---@return boolean ok
+---@return string? err
 function _M:start()
     if self.is_first_start then
         local ok, err = self.thread_group:spawn()
@@ -367,16 +421,25 @@ function _M:start()
 end
 
 
+---pause the timer system without destroying threads
 function _M:freeze()
     self.enable = false
 end
 
 
+---kill all threads and shut down the timer system
 function _M:destroy()
     self.thread_group:kill()
 end
 
 
+---schedule a named one-shot timer
+---@param name string|nil timer name
+---@param delay number seconds before firing
+---@param callback function
+---@param ... any extra arguments passed to callback
+---@return string|false name_or_false timer name on success, false on failure
+---@return string? err
 function _M:named_at(name, delay, callback, ...)
     assert(self.enable, "the timer module is not started")
     assert(type(callback) == "function", "expected `callback` to be a function")
@@ -398,6 +461,13 @@ function _M:named_at(name, delay, callback, ...)
 end
 
 
+---schedule a named recurring timer
+---@param name string|nil timer name
+---@param interval number seconds between firings
+---@param callback function
+---@param ... any extra arguments passed to callback
+---@return string|false name_or_false timer name on success, false on failure
+---@return string? err
 function _M:named_every(name, interval, callback, ...)
     assert(self.enable, "the timer module is not started")
     assert(type(callback) == "function", "expected `callback` to be a function")
@@ -419,16 +489,32 @@ function _M:named_every(name, interval, callback, ...)
 end
 
 
+---schedule an anonymous one-shot timer
+---@param delay number seconds before firing
+---@param callback function
+---@param ... any extra arguments passed to callback
+---@return string|false name_or_false
+---@return string? err
 function _M:at(delay, callback, ...)
     return self:named_at(nil, delay, callback, ...)
 end
 
 
+---schedule an anonymous recurring timer
+---@param interval number seconds between firings
+---@param callback function
+---@param ... any extra arguments passed to callback
+---@return string|false name_or_false
+---@return string? err
 function _M:every(interval, callback, ...)
     return self:named_every(nil, interval, callback, ...)
 end
 
 
+---resume a previously paused timer by name
+---@param name string timer name
+---@return boolean ok
+---@return string? err
 function _M:resume(name)
     assert(type(name) == "string", "expected `name` to be a string")
 
@@ -458,6 +544,10 @@ function _M:resume(name)
 end
 
 
+---pause a timer by name
+---@param name string timer name
+---@return boolean ok
+---@return string? err
 function _M:pause(name)
     assert(type(name) == "string", "expected `name` to be a string")
 
@@ -474,6 +564,10 @@ function _M:pause(name)
 end
 
 
+---cancel and remove a timer by name
+---@param name string timer name
+---@return boolean ok
+---@return string? err
 function _M:cancel(name)
     assert(type(name) == "string", "expected `name` to be a string")
 
@@ -492,11 +586,26 @@ function _M:cancel(name)
 end
 
 
+---check whether a timer with the given name is managed by this system
+---@param name string timer name
+---@return boolean
 function _M:is_managed(name)
     return self.jobs[name] ~= nil
 end
 
 
+---@class resty.timerng.stats_options
+---@field verbose? boolean include per-timer details
+---@field flamegraph? boolean include flamegraph data (requires debug mode)
+
+---@class resty.timerng.stats_result
+---@field sys resty.timerng.sys_stats
+---@field timers? table<string, table>
+---@field flamegraph? { running: string, pending: string, elapsed_time: string }
+
+---return system and (optionally) per-timer statistics
+---@param options? resty.timerng.stats_options
+---@return resty.timerng.stats_result
 function _M:stats(options)
     if not options then
         options = {}
@@ -586,11 +695,13 @@ function _M:set_debug(status)
 end
 
 
+---@return integer
 function _M:_debug_alive_worker_thread_count()
     return self.thread_group:get_alive_worker_thread_count()
 end
 
 
+---@return integer
 function _M:_debug_expected_alive_worker_thread_count()
     return self.thread_group:get_expected_alive_worker_thread_count()
 end

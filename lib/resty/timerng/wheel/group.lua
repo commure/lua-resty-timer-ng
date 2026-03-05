@@ -18,6 +18,17 @@ local setmetatable = setmetatable
 local CONSTANTS_TOLERANCE_OF_GRACEFUL_SHUTDOWN =
     require("resty.timerng.constants").TOLERANCE_OF_GRACEFUL_SHUTDOWN
 
+---@class resty.timerng.wheel.group
+---@field setting resty.timerng.wheel_setting
+---@field resolution number
+---@field real_time number
+---@field expected_time number
+---@field earliest_expiry_time number
+---@field pending_jobs resty.timerng.array
+---@field wheels resty.timerng.wheel[]
+---@field highest_wheel resty.timerng.wheel
+---@field lowest_wheel resty.timerng.wheel
+---@field report_job_expire_callback fun(job: resty.timerng.job)
 local _M = {}
 
 local meta_table = {
@@ -73,8 +84,7 @@ function _M:update_earliest_expiry_time()
 end
 
 
--- do the following things
--- * add all expired jobs from wheels to `wheels.pending_jobs`
+---collect all expired jobs from every wheel into pending_jobs
 function _M:fetch_all_expired_jobs()
     for _, _wheel in ipairs(self.wheels) do
         local expired_jobs = _wheel:fetch_all_expired_jobs()
@@ -87,6 +97,7 @@ function _M:fetch_all_expired_jobs()
 end
 
 
+---synchronize wall-clock time with the wheel group, spinning as needed
 function _M:sync_time()
     local lowest_wheel = self.lowest_wheel
     local resolution = self.resolution
@@ -120,12 +131,19 @@ function _M:sync_time()
 end
 
 
--- insert a job into the wheel group
+---insert a job into the wheel group starting from the highest wheel
+---@param job resty.timerng.job
+---@return boolean ok
+---@return string? err
 function _M:insert_job(job)
     return self.highest_wheel:insert(job)
 end
 
 
+---@param wheel_setting resty.timerng.wheel_setting
+---@param resolution number
+---@param report_job_expire_callback fun(job: resty.timerng.job)
+---@return resty.timerng.wheel.group
 function _M.new(wheel_setting, resolution, report_job_expire_callback)
     local self = {
         -- see `constants.DEFAULT_WHEEL_SETTING`

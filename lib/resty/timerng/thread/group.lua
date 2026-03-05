@@ -3,6 +3,9 @@ local worker_thread_module = require("resty.timerng.thread.worker")
 
 local setmetatable = setmetatable
 
+---@class resty.timerng.thread.group
+---@field super_thread resty.timerng.thread.super
+---@field worker_thread resty.timerng.thread.worker
 local _M = {}
 
 local meta_table = {
@@ -20,11 +23,13 @@ function _M:wake_up_worker_thread()
 end
 
 
+---@return integer
 function _M:get_expected_alive_worker_thread_count()
     return self.worker_thread:get_expected_alive_thread_count()
 end
 
 
+---@return integer
 function _M:get_alive_worker_thread_count()
     return self.worker_thread:get_alive_thread_count()
 end
@@ -60,6 +65,8 @@ function _M:kill()
 end
 
 
+---@param timer_sys resty.timerng
+---@return resty.timerng.thread.group
 function _M.new(timer_sys)
     local super_thread = super_thread_module.new(timer_sys)
     local worker_thread = worker_thread_module.new(timer_sys,

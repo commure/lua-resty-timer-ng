@@ -1,0 +1,19 @@
+{
+  "format": {
+    "externalTool": {
+      "program": "stylua",
+      "args": ["-", "--stdin-filepath", "${file}"]
+    }
+  },
+  "runtime": {
+    "version": "LuaJIT"
+  },
+  "diagnostics": {
+    "globals": ["ngx"],
+    "disable": ["unnecessary-if", "invert-if"],
+    "enables": [
+      "incomplete-signature-doc",
+      "missing-global-doc"
+    ]
+  }
+}

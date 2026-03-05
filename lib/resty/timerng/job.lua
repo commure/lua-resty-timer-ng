@@ -36,9 +36,44 @@ local string_len = string.len
 local NAME_COUNTER = 0
 local MAX_CALLSTACK_DEPTH = 128
 
+---@class resty.timerng.job
+---@field _enable boolean
+---@field _cancel boolean
+---@field _running boolean
+---@field _immediate boolean
+---@field _once boolean
+---@field name string
+---@field callback function
+---@field delay number
+---@field debug boolean
+---@field steps integer
+---@field next_pointers? table<string, integer>
+---@field argc integer
+---@field argv table
+---@field stats resty.timerng.job.stats
+---@field meta resty.timerng.job.meta
+
+---@class resty.timerng.job.stats
+---@field elapsed_time resty.timerng.job.elapsed_time
+---@field runs integer
+---@field finish integer
+---@field last_err_msg string
+
+---@class resty.timerng.job.elapsed_time
+---@field avg number
+---@field max number
+---@field min number
+---@field variance number
+
+---@class resty.timerng.job.meta
+---@field name string
+---@field callstack string
+
 local _M = {}
 
 
+---@param job resty.timerng.job
+---@return string
 local function job_tostring(job)
     local stats = job.stats
     local elapsed_time = stats.elapsed_time
@@ -80,6 +115,8 @@ local meta_table = {
 }
 
 
+---populate debug metadata (callstack info) on a job
+---@param job resty.timerng.job
 local function job_create_meta(job)
     local meta = job.meta
 
@@ -126,7 +163,9 @@ local function job_create_meta(job)
 end
 
 
--- Calculate the position of each pointer when the job expires
+---recalculate the wheel pointer positions for when the job expires
+---@param job resty.timerng.job
+---@param wheel_group resty.timerng.wheel.group
 local function job_re_cal_next_pointer(job, wheel_group)
     local lowest_wheel = wheel_group.lowest_wheel
 
@@ -151,26 +190,31 @@ function _M:enable()
 end
 
 
+---@return boolean
 function _M:is_running()
     return self._running
 end
 
 
+---@return boolean
 function _M:is_enabled()
     return self._enable
 end
 
 
+---@return boolean
 function _M:is_oneshot()
     return self._once
 end
 
 
+---@return boolean
 function _M:is_cancelled()
     return self._cancel
 end
 
 
+---@return boolean
 function _M:is_runnable()
     return self:is_enabled()       and
            not self:is_cancelled() and
@@ -178,31 +222,46 @@ function _M:is_runnable()
 end
 
 
+---@return boolean
 function _M:is_immediate()
     return self._immediate
 end
 
 
+---@return resty.timerng.job.meta
 function _M:get_metadata()
     return utils_table_deepcopy(self.meta)
 end
 
 
+---@return resty.timerng.job.stats
 function _M:get_stats()
     return utils_table_deepcopy(self.stats)
 end
 
 
+---@param wheel_id string
+---@return integer? pointer
 function _M:get_next_pointer(wheel_id)
     return self.next_pointers[wheel_id]
 end
 
 
+---@param wheels resty.timerng.wheel.group
 function _M:re_cal_next_pointer(wheels)
     job_re_cal_next_pointer(self, wheels)
 end
 
 
+---@param wheels resty.timerng.wheel.group
+---@param name? string timer name (auto-generated if nil)
+---@param callback function
+---@param delay number seconds until expiry
+---@param once boolean true for one-shot, false for repeated
+---@param debug boolean enable debug metadata
+---@param argc integer number of extra callback arguments
+---@param argv table extra callback arguments
+---@return resty.timerng.job
 function _M.new(wheels, name, callback, delay, once, debug, argc, argv)
     local self = {
         _enable = true,
@@ -265,6 +324,7 @@ function _M.new(wheels, name, callback, delay, once, debug, argc, argv)
 end
 
 
+---run the job's callback and update stats
 function _M:execute()
     local stats = self.stats
     local elapsed_time = stats.elapsed_time

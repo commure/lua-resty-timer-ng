@@ -11,6 +11,10 @@ local setmetatable = setmetatable
 
 local array_pool = {}
 
+---@class resty.timerng.array
+---@field elts table
+---@field first integer
+---@field last integer
 local _M = {}
 
 local meta_table = {
@@ -18,6 +22,11 @@ local meta_table = {
 }
 
 
+---stateless iterator for the array
+---@param array resty.timerng.array
+---@param index? integer current index (nil to start)
+---@return integer? next_index
+---@return any? value
 function _M.next(array, index)
     if index == nil then
         index = 0
@@ -35,17 +44,20 @@ function _M.next(array, index)
 end
 
 
+---@return integer
 function _M:length()
     return self.last - self.first + 1
 end
 
 
 
+---@return boolean
 function _M:is_empty()
     return self.first > self.last
 end
 
 
+---@param value any
 function _M:push_left (value)
     local first = self.first - 1
     self.first = first
@@ -53,6 +65,7 @@ function _M:push_left (value)
 end
 
 
+---@param value any
 function _M:push_right(value)
     local last = self.last + 1
     self.last = last
@@ -60,6 +73,7 @@ function _M:push_right(value)
 end
 
 
+---@return any value
 function _M:pop_left ()
     local first = self.first
 
@@ -74,6 +88,7 @@ function _M:pop_left ()
 end
 
 
+---@return any value
 function _M:pop_right()
     local last = self.last
 
@@ -88,6 +103,9 @@ function _M:pop_right()
 end
 
 
+---create or reuse an array from the pool
+---@param n? integer initial capacity (default 8)
+---@return resty.timerng.array
 function _M.new(n)
     if n == nil then
         n = 8
@@ -109,6 +127,7 @@ function _M.new(n)
 end
 
 
+---clear and return this array to the pool
 function _M:release()
     utils_table_clear(self.elts)
     self.first = 0
@@ -117,6 +136,9 @@ function _M:release()
 end
 
 
+---move all elements from src into dst
+---@param dst resty.timerng.array
+---@param src? resty.timerng.array
 function _M.merge(dst, src)
     if src == nil then
         return
