@@ -1,5 +1,19 @@
 local assert = assert
 
+---@class resty.timerng.constants
+---@field DEFAULT_DEBUG boolean
+---@field DEFAULT_MIN_THREADS integer
+---@field DEFAULT_MAX_THREADS integer
+---@field DEFAULT_AUTO_SCALING_LOAD_THRESHOLD number
+---@field DEFAULT_AUTO_SCALING_INERVAL number
+---@field DEFAULT_RESTART_THREAD_AFTER_RUNS integer
+---@field DEFAULT_FORCE_UPDATE_TIME boolean
+---@field DEFAULT_RESOLUTION number
+---@field DEFAULT_WHEEL_SETTING resty.timerng.wheel_setting
+---@field MIN_RESOLUTION number
+---@field TOLERANCE_OF_GRACEFUL_SHUTDOWN number
+---@field SCALING_RECORD_INTERVAL number
+---@field SCALING_INFO_LOG_INTERVAL number
 local _M = {
     -- disable debug mode
     DEFAULT_DEBUG = false,

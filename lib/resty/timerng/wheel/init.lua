@@ -7,6 +7,15 @@ local math_floor = math.floor
 
 local setmetatable = setmetatable
 
+---@class resty.timerng.wheel
+---@field id string
+---@field pointer integer
+---@field nelts integer
+---@field slots resty.timerng.array[]
+---@field higher_wheel? resty.timerng.wheel
+---@field lower_wheel? resty.timerng.wheel
+---@field expired_jobs resty.timerng.array
+---@field report_job_expire_callback fun(job: resty.timerng.job)
 local _M = {}
 
 local meta_table = {
@@ -14,16 +23,19 @@ local meta_table = {
 }
 
 
+---@param wheel resty.timerng.wheel
 function _M:set_higher_wheel(wheel)
     self.higher_wheel = wheel
 end
 
 
+---@param wheel resty.timerng.wheel
 function _M:set_lower_wheel(wheel)
     self.lower_wheel = wheel
 end
 
 
+---@return integer
 function _M:get_cur_pointer()
     return self.pointer
 end
@@ -156,11 +168,14 @@ function _M:spin_pointer(offset)
 end
 
 
+---@return resty.timerng.array
 function _M:get_jobs()
     return self.slots[self:get_cur_pointer()]
 end
 
 
+---@param pointer integer
+---@return resty.timerng.array
 function _M:get_jobs_by_pointer(pointer)
     return self.slots[pointer]
 end
@@ -180,10 +195,11 @@ function _M:fetch_all_expired_jobs()
     return ret
 end
 
----new a wheel
+---create a new wheel
 ---@param id string id of this wheel
 ---@param nelts integer slots of this wheel
----@return table wheel a wheel
+---@param report_job_expire_callback fun(job: resty.timerng.job)
+---@return resty.timerng.wheel
 function _M.new(id, nelts, report_job_expire_callback)
     assert(id ~= nil)
 

@@ -24,6 +24,23 @@ local utils_table_clear = utils.table_clear
 local CONSTANTS_TOLERANCE_OF_GRACEFUL_SHUTDOWN =
     require("resty.timerng.constants").TOLERANCE_OF_GRACEFUL_SHUTDOWN
 
+---@class resty.timerng.thread.worker
+---@field name_counter integer
+---@field timer_sys resty.timerng
+---@field wake_up_semaphore table
+---@field min_threads integer
+---@field max_threads integer
+---@field spawned_threads_count integer
+---@field spawned_threads table<string, resty.timerng.thread.loop>
+---@field alive_threads_count integer
+---@field alive_threads table<string, resty.timerng.thread.loop>
+---@field expected_alive_thread_count integer
+---@field super_thread resty.timerng.thread.super
+---@field init resty.timerng.thread.loop.phase_config
+---@field before resty.timerng.thread.loop.phase_config
+---@field loop_body resty.timerng.thread.loop.phase_config
+---@field after resty.timerng.thread.loop.phase_config
+---@field finally resty.timerng.thread.loop.phase_config
 local _M = {}
 
 local meta_table = {
@@ -31,6 +48,8 @@ local meta_table = {
 }
 
 
+---@param self resty.timerng.thread.worker
+---@param job resty.timerng.job
 local function report_before_job_execute(self, job)
     local timer_sys = self.timer_sys
     timer_sys.sys_stats.running = timer_sys.sys_stats.running + 1
@@ -59,6 +78,8 @@ local function report_before_job_execute(self, job)
 end
 
 
+---@param self resty.timerng.thread.worker
+---@param job resty.timerng.job
 local function report_after_job_execute(self, job)
     local timer_sys = self.timer_sys
     timer_sys.sys_stats.running = timer_sys.sys_stats.running - 1
@@ -82,6 +103,8 @@ local function report_after_job_execute(self, job)
 end
 
 
+---@param self resty.timerng.thread.worker
+---@param thread resty.timerng.thread.loop
 local function report_alive(self, thread)
     assert(self.spawned_threads[thread.name] ~= nil)
 
@@ -90,6 +113,8 @@ local function report_alive(self, thread)
 end
 
 
+---@param self resty.timerng.thread.worker
+---@param thread resty.timerng.thread.loop
 local function report_exit(self, thread)
     assert(self.spawned_threads[thread.name] ~= nil)
     assert(self.alive_threads[thread.name] ~= nil)
@@ -102,6 +127,9 @@ local function report_exit(self, thread)
 end
 
 
+---@param self resty.timerng.thread.worker
+---@return boolean ok
+---@return string? err
 local function start_loop(self)
     local name = string_format(
         "worker#%d#%d",
@@ -130,6 +158,10 @@ local function start_loop(self)
 end
 
 
+---@param context table
+---@param report_alive_callback fun(self: resty.timerng.thread.worker, thread: resty.timerng.thread.loop)
+---@param self resty.timerng.thread.worker
+---@return integer action
 local function thread_init(context, report_alive_callback, self)
     report_alive_callback(self, context.self)
 
@@ -140,6 +172,9 @@ local function thread_init(context, report_alive_callback, self)
 end
 
 
+---@param context table
+---@param self resty.timerng.thread.worker
+---@return integer action
 local function thread_before(context, self)
     local wake_up_semaphore = self.wake_up_semaphore
     local ok, err =
@@ -153,6 +188,11 @@ local function thread_before(context, self)
 end
 
 
+---@param context table
+---@param self resty.timerng.thread.worker
+---@param report_before_job_execute_callback fun(self: resty.timerng.thread.worker, job: resty.timerng.job)
+---@param report_after_job_execute_callback fun(self: resty.timerng.thread.worker, job: resty.timerng.job)
+---@return integer action
 local function thread_body(context, self,
                            report_before_job_execute_callback,
                            report_after_job_execute_callback)
@@ -200,6 +240,9 @@ local function thread_body(context, self,
 end
 
 
+---@param context table
+---@param restart_thread_after_runs integer
+---@return integer action
 local function thread_after(context, restart_thread_after_runs)
     local counter = context.counter
     local runs = counter.runs + 1
@@ -214,6 +257,10 @@ local function thread_after(context, restart_thread_after_runs)
 end
 
 
+---@param context table
+---@param report_exit_callback fun(self: resty.timerng.thread.worker, thread: resty.timerng.thread.loop)
+---@param self resty.timerng.thread.worker
+---@return integer action
 local function thread_finally(context, report_exit_callback, self)
     context.counter.runs = 0
 
@@ -233,16 +280,19 @@ local function thread_finally(context, report_exit_callback, self)
 end
 
 
+---@return integer
 function _M:get_alive_thread_count()
     return self.alive_threads_count
 end
 
 
+---@return integer
 function _M:get_expected_alive_thread_count()
     return self.expected_alive_thread_count
 end
 
 
+---@param super_thread resty.timerng.thread.super
 function _M:set_super_thread_ref(super_thread)
     self.super_thread = super_thread
 end
@@ -256,6 +306,7 @@ function _M:kill()
 end
 
 
+---@param pending_jobs integer number of pending jobs to wake threads for
 function _M:wake_up(pending_jobs)
     local wake_up_semaphore = self.wake_up_semaphore
     local delta = pending_jobs - wake_up_semaphore:count()
@@ -263,6 +314,10 @@ function _M:wake_up(pending_jobs)
 end
 
 
+---scale the thread pool by a ratio of the range (max - min)
+---@param ratio number positive to grow, negative to shrink, 0 for no-op
+---@return boolean ok
+---@return integer delta_thread_count change in expected thread count
 function _M:stretch(ratio)
     if ratio == 0 then
         return true, 0
@@ -304,6 +359,8 @@ function _M:stretch(ratio)
 end
 
 
+---@return boolean ok
+---@return string? err
 function _M:spawn()
     while self.spawned_threads_count < self.expected_alive_thread_count do
         local ok, err = start_loop(self)
@@ -316,6 +373,10 @@ function _M:spawn()
 end
 
 
+---@param timer_sys resty.timerng
+---@param min_threads integer
+---@param max_threads integer
+---@return resty.timerng.thread.worker
 function _M.new(timer_sys, min_threads, max_threads)
     local self = {
         name_counter = 0,

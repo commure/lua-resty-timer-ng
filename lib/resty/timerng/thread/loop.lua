@@ -31,6 +31,21 @@ local NEED_CHECK_WORKER_EIXTING = {
 }
 
 
+---@class resty.timerng.thread.loop.phase_config
+---@field argc integer
+---@field argv table
+---@field callback function
+---@field need_check_worker_exiting? boolean
+
+---@class resty.timerng.thread.loop
+---@field name string
+---@field context table
+---@field _kill boolean
+---@field init resty.timerng.thread.loop.phase_config
+---@field before resty.timerng.thread.loop.phase_config
+---@field loop_body resty.timerng.thread.loop.phase_config
+---@field after resty.timerng.thread.loop.phase_config
+---@field finally resty.timerng.thread.loop.phase_config
 local _M = {
     ACTION_CONTINUE = ACTION_CONTINUE,
     ACTION_ERROR = ACTION_ERROR,
@@ -163,6 +178,8 @@ local function do_phase_handler(self, phase)
 end
 
 
+---@param premature boolean
+---@param self resty.timerng.thread.loop
 local function loop_wrapper(premature, self)
     if premature then
         return
@@ -183,6 +200,8 @@ local function loop_wrapper(premature, self)
 end
 
 
+---@return boolean ok
+---@return string? err
 function _M:spawn()
     self._kill = false
     local ok, err = ngx_timer_at(0, loop_wrapper, self)
@@ -203,6 +222,9 @@ function _M:kill()
 end
 
 
+---@param name string
+---@param options table<string, resty.timerng.thread.loop.phase_config>
+---@return resty.timerng.thread.loop
 function _M.new(name, options)
     assert(options ~= nil)
 

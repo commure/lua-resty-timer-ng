@@ -24,6 +24,11 @@ local CONSTANTS_SCALING_LOG_INTERVAL =
 
 local setmetatable = setmetatable
 
+---@class resty.timerng.thread.super
+---@field timer_sys resty.timerng
+---@field wake_up_semaphore table
+---@field worker_thread resty.timerng.thread.worker
+---@field thread resty.timerng.thread.loop
 local _M = {}
 
 local meta_table = {
@@ -31,6 +36,7 @@ local meta_table = {
 }
 
 
+---@param context table
 local function scaling_init(context)
     context.scaling_info = {
         context_for_scaling = {
@@ -52,6 +58,8 @@ local function scaling_init(context)
 end
 
 
+---@param self resty.timerng.thread.super
+---@param context table
 local function scaling_record(self, context)
     local scaling_info = context.scaling_info
     local context_for_scaling = scaling_info.context_for_scaling
@@ -88,6 +96,10 @@ local function scaling_record(self, context)
 end
 
 
+---@param self resty.timerng.thread.super
+---@param context table
+---@return boolean? ok
+---@return string? err
 local function scaling_execute(self, context)
     local scaling_info = context.scaling_info
     local context_for_scaling = scaling_info.context_for_scaling
@@ -136,6 +148,8 @@ local function scaling_execute(self, context)
 end
 
 
+---@param self resty.timerng.thread.super
+---@param context table
 local function scaling_log(self, context)
     local scaling_info = context.scaling_info
     local context_for_log = scaling_info.context_for_log
@@ -166,6 +180,9 @@ local function scaling_log(self, context)
 end
 
 
+---@param context table
+---@param self resty.timerng.thread.super
+---@return integer action
 local function thread_init(context, self)
     local timer_sys = self.timer_sys
     local wheels = timer_sys.wheels
@@ -183,6 +200,9 @@ local function thread_init(context, self)
 end
 
 
+---@param _ table
+---@param self resty.timerng.thread.super
+---@return integer action
 local function thread_body(_, self)
     local timer_sys = self.timer_sys
     local wheels = timer_sys.wheels
@@ -200,6 +220,9 @@ local function thread_body(_, self)
 end
 
 
+---@param context table
+---@param self resty.timerng.thread.super
+---@return integer action
 local function thread_after(context, self)
     local timer_sys = self.timer_sys
     local wheels = timer_sys.wheels
@@ -226,11 +249,14 @@ local function thread_after(context, self)
 end
 
 
+---@param _ table
+---@return integer action
 local function thread_finally(_)
     return loop.ACTION_CONTINUE
 end
 
 
+---@param worker_thread resty.timerng.thread.worker
 function _M:set_worker_thread_ref(worker_thread)
     self.worker_thread = worker_thread
 end
@@ -241,6 +267,7 @@ function _M:kill()
 end
 
 
+---post to the semaphore to wake the super thread
 function _M:wake_up()
     local wake_up_semaphore = self.wake_up_semaphore
     local count = wake_up_semaphore:count()
@@ -251,11 +278,15 @@ function _M:wake_up()
 end
 
 
+---@return boolean ok
+---@return string? err
 function _M:spawn()
     return self.thread:spawn()
 end
 
 
+---@param timer_sys resty.timerng
+---@return resty.timerng.thread.super
 function _M.new(timer_sys)
     local self = {
         timer_sys = timer_sys,
