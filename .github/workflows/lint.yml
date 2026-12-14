@@ -15,7 +15,7 @@ concurrency:
 jobs:
   lua-check:
     name: Lua Check
-    runs-on: ubuntu-latest
+    runs-on: commure-rops-4c8g
     permissions:
       contents: read
       issues: read
